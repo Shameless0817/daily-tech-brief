@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'">
+<title>技术早报 · 硬件 / LLM / Infra</title>
+<style>
+:root{color-scheme:light;--paper:#faf9f5;--ink:#182e32;--muted:#536467;--line:#c8d2cb;--green:#006751}
+*{box-sizing:border-box}body{margin:0;color:var(--ink);background:var(--paper);font:16px/1.65 "Inter","Microsoft YaHei UI","PingFang SC",sans-serif}header{background:#12332f;color:#f7fff8;border-bottom:5px solid #91cd9b}
+.wrap{max-width:1000px;padding:0 34px;margin:auto}.mast{display:flex;align-items:end;justify-content:space-between;gap:18px;padding-top:42px;padding-bottom:25px}h1{margin:0;font:700 clamp(36px,6vw,66px)/1.15 "STIX Two Text","Songti SC","SimSun",serif;letter-spacing:.025em}.mast p{margin:10px 0 0;color:#c0d8cb;font-size:14px}
+select,button{font:inherit;cursor:pointer}select{background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:5px;padding:5px 9px;max-width:100%}main{padding-bottom:50px!important}.bar{padding:18px 0 13px;display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+nav{display:flex;flex-wrap:wrap;gap:5px}.filter{background:transparent;color:var(--muted);padding:4px 13px;border:1px solid transparent;border-radius:20px}.filter[aria-pressed=true]{background:#dfede3;color:#124d3d;border-color:#bdd4c5}.meta,small{font-size:13px;color:var(--muted)}article{padding:23px 0 20px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.tags{display:flex;gap:9px;align-items:center;flex-wrap:wrap}.tag{font-weight:700;font-size:13px;color:var(--green)}.llm{color:#795727}.infra{color:#385e91}h2{font-size:clamp(20px,3vw,27px);line-height:1.43;margin:8px 0 6px}a{color:var(--green);text-underline-offset:3px}h2 a{color:inherit;text-decoration:none}h2 a:hover{text-decoration:underline}p.note{margin:6px 0 10px;max-width:86ch}details{font-size:14px;color:var(--muted);margin-top:8px}summary{cursor:pointer;width:fit-content}details p{margin:5px 0}.actions{display:flex;gap:18px;align-items:center;margin-top:10px;font-size:14px}.read{background:transparent;border:0;color:var(--muted);padding:2px 0}.read[aria-pressed=true]{color:var(--green)}.notice{padding:10px 0;color:#80521b}.empty{padding:32px 0}footer{margin-top:18px;font-size:13px;color:var(--muted)}:focus-visible{outline:2px solid #00816b;outline-offset:3px}
+@media(max-width:580px){.wrap{padding:0 18px}.mast{align-items:start;flex-direction:column;padding-top:26px;padding-bottom:20px}.filter{padding:4px 9px}article{padding:18px 0}}
+</style></head><body><header><div class="wrap mast"><div><h1>技术早报</h1><p>硬件架构　/　大语言模型　/　基础设施</p></div><label>日期　<select id="date" aria-label="选择早报日期"></select></label></div></header>
+<main class="wrap"><div class="bar"><nav aria-label="领域筛选"></nav><span id="count" class="meta" aria-live="polite"></span></div><div id="notice" role="status"></div><section id="stories"></section><footer id="foot"></footer></main>
+<script type="application/json" id="data">__ISSUES__</script><script>
+const issues=JSON.parse(document.querySelector('#data').textContent);
+const date=document.querySelector('#date'),nav=document.querySelector('nav'),stories=document.querySelector('#stories');
+let filter='全部',read=new Set();
+try{read=new Set(JSON.parse(localStorage.getItem('techbrief-read')||'[]'))}catch{}
+function node(tag,text,cls){const e=document.createElement(tag);if(text)e.textContent=text;if(cls)e.className=cls;return e}
+function link(text,url){const a=node('a',text);a.href=url;a.target='_blank';a.rel='noopener noreferrer';return a}
+function syncRead(btn,url){btn.textContent=read.has(url)?'✓ 已读':'标为已读';btn.setAttribute('aria-pressed',String(read.has(url)))}
+function saveRead(){try{localStorage.setItem('techbrief-read',JSON.stringify([...read]))}catch{}}
+function card(s){
+ const a=node('article'),tags=node('div','','tags');
+ for(const d of s.domains)tags.append(node('span',d,'tag '+(d==='LLM'?'llm':d==='Infra'?'infra':'')));
+ const pub=new Date(s.published*1000).toLocaleDateString('zh-CN',{month:'short',day:'numeric'});
+ tags.append(node('small',s.source+' · '+pub+(s.points?' · HN '+s.points+' 分':'')));
+ const h=node('h2'),title=link(s.title,s.url);h.append(title);a.append(tags,h);
+ if(s.note)a.append(node('p',s.note,'note'));
+ a.append(node('div','适合关注的人　'+s.audience,'meta'));
+ const details=node('details');details.append(node('summary','原文与入选依据'),node('p',s.original));
+ if(s.excerpt)details.append(node('p',s.excerpt));
+ for(const r of s.related||[]){const p=node('p','同一事件 · '+r.source+'　');p.append(link(r.title,r.url));details.append(p)}
+ details.append(node('p',s.mode+(s.matches.length?' · 命中 '+s.matches.join(' / '):' · 来自关注领域的一手来源')));a.append(details);
+ const actions=node('div','','actions'),open=link('阅读原文 ↗',s.url),btn=node('button','','read');syncRead(btn,s.url);
+ btn.onclick=()=>{if(read.has(s.url))read.delete(s.url);else read.add(s.url);saveRead();syncRead(btn,s.url)};
+ open.onclick=title.onclick=()=>{read.add(s.url);saveRead();syncRead(btn,s.url)};
+ actions.append(open,btn);a.append(actions);return a;
+}
+for(const i of issues)date.add(new Option(i.date,i.date));
+for(const name of ['全部','硬件','LLM','Infra']){const b=node('button',name,'filter');b.onclick=()=>{filter=name;render()};nav.append(b)}
+function render(){const issue=issues.find(i=>i.date===date.value);if(!issue)return;
+ const selected=issue.items.filter(s=>filter==='全部'||s.domains.includes(filter));stories.replaceChildren();
+ for(const b of nav.children)b.setAttribute('aria-pressed',String(b.textContent===filter));
+ document.querySelector('#count').textContent=selected.length+' 条入选';
+ for(const s of selected)stories.append(card(s));
+ if(!selected.length)stories.append(node('p',issue.items.length?'本期该领域暂无入选动态。':'本期暂无符合条件的新动态。','empty'));
+ const notice=document.querySelector('#notice');notice.textContent=issue.notice;notice.className=issue.notice?'notice':'';
+ document.querySelector('#foot').textContent='本期来源　'+issue.sources.join(' / ')+'　·　更新于 '+issue.updated;
+}
+date.onchange=render;render();
+</script></body></html>

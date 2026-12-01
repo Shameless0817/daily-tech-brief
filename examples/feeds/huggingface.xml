@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0"><channel>
+  <title>Model engineering demo feed</title>
+  <item>
+    <title>Introducing AtlasCache: model weights for FPGA inference</title>
+    <link>https://example.org/atlas-note</link>
+    <pubDate>Thu, 15 Jan 2026 08:45:00 GMT</pubDate>
+    <description>We release toy weights and an inference recipe for the AtlasCache example.</description>
+  </item>
+  <item>
+    <title>An open benchmark for small language models</title>
+    <link>https://example.org/small-models</link>
+    <pubDate>Thu, 15 Jan 2026 07:00:00 GMT</pubDate>
+    <description>We introduce a short evaluation set for comparing small language models on one GPU.</description>
+  </item>
+  <item>
+    <title>Community meetup photos</title>
+    <link>https://example.org/meetup</link>
+    <pubDate>Thu, 15 Jan 2026 09:30:00 GMT</pubDate>
+    <description>Pictures from the community lunch.</description>
+  </item>
+</channel></rss>

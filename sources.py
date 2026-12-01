@@ -1,0 +1,213 @@
+"""Public feeds, article metadata and community activity for the daily brief."""
+from __future__ import annotations
+
+import html
+import json
+import re
+import xml.etree.ElementTree as ET
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
+from html.parser import HTMLParser
+from urllib.parse import urlencode, urlsplit, urlunsplit
+from urllib.request import Request, urlopen
+
+FEEDS = {
+    "arXiv cs.AR": "https://rss.arxiv.org/rss/cs.AR",
+    "Hugging Face": "https://huggingface.co/blog/feed.xml",
+    "vLLM": "https://api.github.com/repos/vllm-project/vllm/releases?per_page=20",
+}
+DOMAINS = {"arXiv cs.AR": "硬件", "Hugging Face": "LLM", "vLLM": "Infra"}
+AUDIENCES = {
+    "硬件": "芯片架构与性能研究者",
+    "LLM": "模型开发者与评测人员",
+    "Infra": "训练与推理平台工程师",
+}
+
+
+def request(url, *, payload=None, timeout=14, limit=6_000_000):
+    headers = {"User-Agent": "PersonalTechBrief/1.0 (personal daily digest)"}
+    if payload is not None:
+        headers["Content-Type"] = "application/json"
+    req = Request(url, headers=headers, data=None if payload is None else json.dumps(payload).encode())
+    with urlopen(req, timeout=timeout) as response:
+        data = response.read(limit + 1)
+    if len(data) > limit:
+        raise ValueError("响应过大")
+    return data
+
+
+def normalize_url(value):
+    try:
+        u = urlsplit(value.strip())
+        if u.scheme.lower() not in ("http", "https") or not u.hostname or u.username:
+            return ""
+        host, path = u.hostname.lower(), u.path.rstrip("/")
+        if host in ("arxiv.org", "www.arxiv.org", "export.arxiv.org"):
+            host = "arxiv.org"
+            path = re.sub(r"^/(?:pdf|html)/", "/abs/", path)
+            path = re.sub(r"(?:v\d+)?(?:\.pdf)?$", "", path)
+        return urlunsplit(("https", host, path, "", ""))
+    except ValueError:
+        return ""
+
+
+def compact(s):
+    return " ".join(html.unescape(s).split())
+
+
+def stamp(s):
+    try:
+        dt = parsedate_to_datetime(s)
+    except (ValueError, TypeError):
+        dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
+    return int(dt.astimezone(timezone.utc).timestamp())
+
+
+def title_key(title):
+    return " ".join(re.findall(r"\w+", title.casefold()))
+
+
+def event_keys(title, url):
+    """Only join distinct titles on an explicit paper identifier or a named release."""
+    keys = {"title:" + title_key(title)}
+    for number in re.findall(r"(?:arxiv(?:\.org/(?:abs|pdf)/|:\s*))(\d{4}\.\d{4,5})", url + " " + title, re.I):
+        keys.add("paper:" + number)
+    lead = re.match(r"(?:(?:introducing|announcing|releasing)\s+)?([A-Za-z][\w.-]{3,}(?:\s+v?\d+(?:\.\d+){1,3})?)\s*[:：]", title, re.I)
+    if lead:
+        name = lead[1].casefold()
+        generic = {"review","tutorial","update","benchmark","overview","analysis","hardware","software","performance","transformers","inference","training","introducing","release"}
+        if name not in generic:
+            keys.add("named:" + name)
+    return keys
+
+
+@dataclass
+class Item:
+    source: str
+    title: str
+    url: str
+    timestamp: int
+    description: str
+
+
+def parse_feed(source, data):
+    items = []
+    if source == "vLLM":
+        for release in json.loads(data):
+            tag = release["tag_name"]
+            if release["draft"] or release["prerelease"] or re.search(r"(?:rc|alpha|beta|dev)\d*", tag, re.I):
+                continue
+            notes = (release.get("body") or "").replace("\r", "")
+            overview = re.split(r"^##\s+(?:TL;DR|Highlights|Release Highlights)\s*$", notes, maxsplit=1, flags=re.M | re.I)[-1]
+            bullets = [line.strip(" -*") for line in overview.splitlines() if line.startswith(("- ", "* "))]
+            description = re.sub(r"\[([^]]+)\]\([^)]+\)", r"\1", " ".join(bullets[:4])).replace("**", "")
+            items.append(Item(source, "vLLM " + tag, normalize_url(release["html_url"]),
+                              stamp(release["published_at"]), compact(description)[:2200]))
+    else:
+        root = ET.fromstring(data)
+        channel = root.find("channel")
+        if channel is None:
+            raise ValueError("订阅格式异常")
+        for node in channel.findall("item"):
+            title = compact(node.findtext("title") or "")
+            url = normalize_url(node.findtext("link") or "")
+            date = node.findtext("pubDate") or channel.findtext("pubDate")
+            if not (title and url and date):
+                continue
+            if node.findtext("{http://arxiv.org/schemas/atom}announce_type") in ("replace", "replace-cross"):
+                continue
+            desc = node.findtext("description") or ""
+            if source == "arXiv cs.AR":
+                desc = desc.partition("Abstract:")[2] or desc
+            items.append(Item(source, title, url, stamp(date), compact(re.sub(r"<[^>]+>", " ", desc))[:4500]))
+    return [it for it in items if it.url]
+
+
+def fetch_feed(source, since, now):
+    items = parse_feed(source, request(FEEDS[source]))
+    notice = ""
+    # arXiv's feed is a single announcement batch. Recover older papers after missed runs.
+    if source == "arXiv cs.AR" and since and now - since > 38 * 3600:
+        start = datetime.fromtimestamp(max(since - 86400, now - 7 * 86400), timezone.utc)
+        end = datetime.fromtimestamp(now, timezone.utc)
+        query = "cat:cs.AR AND submittedDate:[%s TO %s]" % (start.strftime("%Y%m%d%H%M"), end.strftime("%Y%m%d%H%M"))
+        params = urlencode({"search_query": query, "sortBy": "submittedDate", "sortOrder": "descending", "max_results": 100})
+        try:
+            root = ET.fromstring(request("https://export.arxiv.org/api/query?" + params))
+            ns = {"a": "http://www.w3.org/2005/Atom"}
+            for entry in root.findall("a:entry", ns):
+                url = normalize_url(entry.findtext("a:id", "", ns))
+                if not url.startswith("https://arxiv.org/abs/"):
+                    continue
+                items.append(Item(source, compact(entry.findtext("a:title", "", ns)), url,
+                                  stamp(entry.findtext("a:published", "", ns)), compact(entry.findtext("a:summary", "", ns))))
+        except Exception:
+            notice = "arXiv 历史回补未完成，已保留当前订阅。"
+    return items, notice
+
+
+class MetaDescription(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.values = {}
+        self.in_main = False
+        self.parts = None
+        self.paragraphs = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "main":
+            self.in_main = True
+        if tag == "p" and self.in_main:
+            self.parts = []
+        if tag == "meta":
+            attrs = dict(attrs)
+            key = attrs.get("property") or attrs.get("name")
+            if key in ("og:description", "description"):
+                self.values[key] = compact(attrs.get("content") or "")
+
+    def handle_data(self, data):
+        if self.parts is not None:
+            self.parts.append(data)
+
+    def handle_endtag(self, tag):
+        if tag == "p" and self.parts is not None:
+            value = compact("".join(self.parts))
+            if len(value) >= 65 and value.count("|") < 2:
+                self.paragraphs.append(value)
+            self.parts = None
+        if tag == "main":
+            self.in_main = False
+
+
+def article_description(item):
+    if item.description or not item.url.startswith("https://huggingface.co/blog/"):
+        return item.description
+    try:
+        parser = MetaDescription()
+        parser.feed(request(item.url, limit=4_000_000).decode("utf-8", "replace"))
+        if parser.paragraphs:
+            return " ".join(parser.paragraphs[:6])[:4500]
+        for value in parser.values.values():
+            if len(value) > 40 and not value.startswith("We’re on a journey"):
+                return value[:1800]
+    except Exception:
+        pass
+    return ""
+
+
+def community_scores(since):
+    # The three searches match public source URLs. Missing matches carry no penalty.
+    result, failed = {}, False
+    for host in ("arxiv.org", "huggingface.co", "github.com/vllm-project/vllm"):
+        params = urlencode({"query": host, "restrictSearchableAttributes": "url", "tags": "story",
+                            "numericFilters": f"created_at_i>{since}", "hitsPerPage": 100})
+        try:
+            hits = json.loads(request("https://hn.algolia.com/api/v1/search?" + params, timeout=5))["hits"]
+            for hit in hits:
+                url = normalize_url(hit.get("url") or "")
+                if url:
+                    result[url] = max(result.get(url, 0), hit.get("points") or 0)
+        except Exception:
+            failed = True
+    return result, failed

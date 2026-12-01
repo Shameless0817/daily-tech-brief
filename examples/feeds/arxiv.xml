@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0" xmlns:arxiv="http://arxiv.org/schemas/atom"><channel>
+  <title>Architecture demo feed</title>
+  <item>
+    <title>AtlasCache: FPGA inference with bounded memory</title>
+    <link>https://example.org/atlas-paper</link>
+    <pubDate>Thu, 15 Jan 2026 08:00:00 GMT</pubDate>
+    <description>Abstract: We present a small FPGA design for inference with a fixed DRAM budget.</description>
+  </item>
+  <item>
+    <title>Measuring RISC-V memory access</title>
+    <link>https://example.org/riscv-memory</link>
+    <pubDate>Wed, 14 Jan 2026 18:00:00 GMT</pubDate>
+    <description>Abstract: We introduce a trace for comparing memory access patterns in two RISC-V configurations.</description>
+  </item>
+  <item>
+    <title>Revised appendix for the memory study</title>
+    <link>https://example.org/revision</link>
+    <pubDate>Thu, 15 Jan 2026 09:00:00 GMT</pubDate>
+    <arxiv:announce_type>replace</arxiv:announce_type>
+  </item>
+</channel></rss>

@@ -1,0 +1,13 @@
+/settings.json
+/out/
+/data/
+早报.html
+演示早报.html
+*.sqlite3*
+*.log
+*.tmp
+.env
+.env.*
+.venv/
+__pycache__/
+*.py[cod]

@@ -1,0 +1,9 @@
+{
+  "daily_time": "09:00",
+  "mailbox": "",
+  "max_items": 5,
+  "interests": ["GPU", "FPGA", "RISC-V", "HBM", "DRAM", "quantization", "inference", "serving", "distributed training", "KV cache"],
+  "summary": "translate",
+  "ollama_model": "",
+  "community_signal": true
+}
