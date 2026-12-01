@@ -53,6 +53,18 @@ def collect(last_ok, now, config):
     return batches, points, notes
 
 
+def match_event(keys, groups):
+    """Prefer a shared paper ID. Use titles or names only when an ID is missing."""
+    fallback = None
+    for known, record in groups:
+        if keys.papers and known.papers:
+            if keys.papers & known.papers:
+                return known, record
+        elif fallback is None and keys.labels & known.labels:
+            fallback = known, record
+    return fallback
+
+
 def build(db, config, now, batches, points, notes, last_ok, *, offline=False):
     zone = timezone.utc if offline else None
     clock = datetime.fromtimestamp(now, zone)
@@ -86,28 +98,35 @@ def build(db, config, now, batches, points, notes, last_ok, *, offline=False):
     # Cover each source and topic with relevant news before filling the remaining slots.
     ranked.sort(key=lambda x: (-x[0], -x[1].timestamp, x[1].url))
     covered, topics = set(), set()
-    recently_picked = {}
+    recently_picked = []
     since_day = datetime.fromtimestamp(now - 3 * DAY, zone).date().isoformat()
     for (content,) in db.execute("SELECT content FROM issues WHERE day>=? AND day<?", (since_day, today)):
         for former in json.loads(content)["items"]:
-            for key in event_keys(former["original"], former["url"]):
-                recently_picked[key] = former["published"]
-    picked = {}
+            known = event_keys(former["original"], former["url"])
+            for link in former.get("related", []):
+                known.include(event_keys(link["title"], link["url"]))
+            recently_picked.append((known, former["published"]))
+    picked = []
     while ranked:
         first_topic = next((i for i, r in enumerate(ranked) if set(r[3]) - topics), 0)
         pos = next((i for i, r in enumerate(ranked) if r[1].source not in covered), first_topic)
         _, it, words, domains = ranked.pop(pos)
         keys = event_keys(it.title, it.url)
-        if any(key in recently_picked and abs(it.timestamp-recently_picked[key]) <= 3*DAY for key in keys):
+        recent = ((known, ts) for known, ts in recently_picked if abs(it.timestamp - ts) <= 3 * DAY)
+        if match_event(keys, recent):
             continue
-        related = next((picked[k] for k in sorted(keys) if k in picked), None)
-        if related is not None:
-            related["related"].append({"source": it.source, "title": it.title, "url": it.url})
-            db.execute("INSERT OR IGNORE INTO selections VALUES (?,?,?)", (it.url, title_key(it.title), today))
+        match = match_event(keys, picked)
+        if match is None and len(issue["items"]) >= config["max_items"]:
             continue
-        if len(issue["items"]) >= config["max_items"]:
+        # The existing database has a unique title column. Qualify titles of known
+        # papers so two different IDs can occupy separate rows, even across days.
+        selection = "|".join([title_key(it.title), *sorted(keys.papers)])
+        inserted = db.execute("INSERT OR IGNORE INTO selections VALUES (?,?,?)", (it.url, selection, today))
+        if match is not None:
+            known, entry = match
+            known.include(keys)
+            entry["related"].append({"source": it.source, "title": it.title, "url": it.url})
             continue
-        inserted = db.execute("INSERT OR IGNORE INTO selections VALUES (?,?,?)", (it.url, title_key(it.title), today))
         if not inserted.rowcount:
             continue
         cached = previous.get(it.url)
@@ -118,8 +137,7 @@ def build(db, config, now, batches, points, notes, last_ok, *, offline=False):
             entry["summary_method"] = config["summary"]
         issue["items"].append(entry)
         entry["related"] = []
-        for key in keys:
-            picked[key] = entry
+        picked.append((keys, entry))
         covered.add(it.source)
         topics.update(domains)
     issue.update(sources=sorted(set(issue["sources"]) | set(batches)), notice=" ".join(notes),
