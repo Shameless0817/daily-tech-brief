@@ -1,23 +1,38 @@
 # 贡献指南
 
-欢迎提交选题、订阅解析、中文摘要和阅读体验方面的改进。报告排序问题时，请给出一组可公开的输入、当前入选结果和期望结果，说明读者为什么更需要其中一条。
+如果某条动态应该入选却排在了后面，请带上它的标题、来源、兴趣词和你期望的结果。一个能触发问题的小样例，比整份个人早报更容易复现。[提交 Issue](https://github.com/Shameless0817/daily-tech-brief/issues)
 
-## 比较一次排序改动
+## 用同一组动态验证排名
 
-在同一份本机配置下运行下面的第一条命令，改动排序规则后运行第二条。两个目录分别保留前后的演示页。它们使用相同的样例、时间和社区分数，可以直接比较入选条目、顺序和合并的原文。
+离线演示固定使用 2026-01-15 的时钟、订阅样例和社区分数。先用下面的实验熟悉选题过程，再改打分规则。
+
+1. 在本机 `settings.json` 中设置 `max_items` 为 `1`、`community_signal` 为 `false`、`interests` 为 `["FPGA"]`。运行第一条命令。
+2. 只把 `interests` 改为 `["RISC-V"]`，运行第二条命令。
 
 ```sh
-python brief.py --demo --directory out/before
-python brief.py --demo --directory out/after
+python brief.py --demo --directory out/fpga
+python brief.py --demo --directory out/riscv
 ```
 
-打分函数位于 [editor.py](editor.py) 的 `assess`。最终挑选在 [brief.py](brief.py) 的 `build`，会优先照顾有新内容的来源和领域，再按分数填充。相同分数依次比较发布时间和网址。跨来源的标题或事件标识匹配时，可以合并成一条并保留相关链接。
+分别打开两个目录中的 `演示早报.html`，对照唯一入选的标题。
 
-## 为新行为添加用例
+| 兴趣词 | 当前规则下的入选标题 |
+| --- | --- |
+| `FPGA` | Introducing AtlasCache: model weights for FPGA inference |
+| `RISC-V` | Measuring RISC-V memory access |
 
-- **来源解析**：在 [sources.py](sources.py) 中维护来源和领域映射，给新格式添加解析逻辑。将少量自编输入放入 [examples/feeds](examples/feeds)，在 [tests/test_brief.py](tests/test_brief.py) 断言哪些条目应保留。要让新来源出现在离线演示里，同时更新 `brief.demo` 的样例映射。
-- **排序和去重**：构造两个可比较的事件，验证关键词改变排序、相同事件合并或不相关事件分别保留。把预期写成针对条目的断言，便于定位失败原因。
-- **投递和重试**：使用测试中的模拟发信进程覆盖成功、明确拒绝和结果不确定三种情况。运行测试无需邮箱或授权码。
+验证**代码改动**时，保留同一份 `settings.json` 和订阅样例。在改动前运行 `python brief.py --demo --directory out/before`，改动后运行 `python brief.py --demo --directory out/after`。在 PR 中说明哪条动态的顺序或归组发生了变化，以及为什么这个结果更适合读者。
+
+读结果时要考虑来源覆盖。程序先给候选条目打分，同分时优先较新的条目，再按网址排序。从候选中挑选时，会优先考虑当天尚未入选的来源，其次是尚未覆盖的领域。
+
+## 从哪个文件开始
+
+| 想改的行为 | 代码入口 | 可以验证的现象 |
+| --- | --- | --- |
+| 增加订阅来源或识别新格式 | [sources.py](sources.py) 的 `FEEDS`、`DOMAINS` 和 `parse_feed` | 正式版入选，预发行版被过滤。为演示添加来源时，一并更新 [固定样例](examples/feeds) 和 `brief.demo` 的文件映射。 |
+| 调整相关性或摘要 | [editor.py](editor.py) 的 `assess` 和 `summarize` | 关键词改变相对排名。离线演示使用原文，模型与翻译服务的测试可使用模拟响应。 |
+| 合并跨来源报道或调整最终顺序 | [sources.py](sources.py) 的 `event_keys` 与 [brief.py](brief.py) 的 `build` | 默认样例中，AtlasCache 只有一条，展开后仍能找到另一个来源。 |
+| 调整邮件投递或重试 | [brief.py](brief.py) 的 `deliver` 与 [mail.ps1](mail.ps1) | 明确拒绝后可重试，提交结果不确定时保留记录以便核对。 |
 
 ## 提交前检查
 
@@ -26,4 +41,4 @@ python -m unittest discover -s tests -v
 python brief.py --demo
 ```
 
-Pull Request 中附上改动的原因、复现命令和你观察到的差异。GitHub Actions 会在 Windows 和 Linux 的 Python 3.11、3.12 上执行以上检查。配置、数据库、日志和生成的早报应保留在本机。提交的示例请使用合成数据或可再分发的材料。
+测试使用固定输入和模拟发信进程。为新行为添加最小的合成或可再分发样例，并在测试中断言具体条目、顺序或关联链接。GitHub Actions 会在 Windows 和 Linux 的 Python 3.11、3.12 上执行上面两条命令。[现有测试](tests/test_brief.py) · [测试记录](https://github.com/Shameless0817/daily-tech-brief/actions/workflows/test.yml)
