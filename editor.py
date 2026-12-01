@@ -5,20 +5,50 @@ import html
 import json
 import math
 import re
+from functools import lru_cache
 from urllib.parse import urlencode
 
 from sources import AUDIENCES, DOMAINS, article_description, compact, request
 
 
+# Only these countable abbreviations accept a plural suffix.
+COUNTABLE_ACRONYMS = {"asic", "cpu", "dpu", "dsp", "fpga", "gpu", "llm", "nic", "npu", "soc", "tpu"}
+WORD_GAP = r"[\s\-\u2010-\u2014]+"
+INNER_GAP = re.compile(r"(?<=\w)" + WORD_GAP + r"(?=\w)")
+
+
+@lru_cache(maxsize=256)
+def keyword_pattern(phrase):
+    parts = []
+    for word in INNER_GAP.split(phrase.strip().casefold()):
+        singular = word.removesuffix("s")
+        if singular in COUNTABLE_ACRONYMS:
+            parts.append(singular + "s?")
+        else:
+            parts.append(re.escape(word))
+    return re.compile(r"(?<!\w)" + WORD_GAP.join(parts) + r"(?!\w)")
+
+
 def contains(text, phrase):
-    return re.search(r"(?<!\w)" + re.escape(phrase.casefold()) + r"(?!\w)", text.casefold()) is not None
+    return keyword_pattern(phrase).search(text.casefold()) is not None
 
 
 def assess(item, now, interests, points):
     title = item.title.casefold()
     body = item.description.casefold()
-    matches = [word for word in interests if contains(title, word) or contains(body, word)]
-    headline_hits = sum(contains(title, word) for word in matches)
+    matches = []
+    matched_patterns = set()
+    headline_hits = 0
+    for label in interests:
+        pattern = keyword_pattern(label)
+        if pattern.pattern in matched_patterns:
+            continue
+        if pattern.search(title):
+            headline_hits += 1
+        elif not pattern.search(body):
+            continue
+        matches.append(label)
+        matched_patterns.add(pattern.pattern)
     age_hours = max(0, (now - item.timestamp) / 3600)
     score = 3 * min(3, headline_hits) + min(4, len(matches)) + max(0, 4 - age_hours / 18)
     score += min(5, math.log2(1 + points) / 1.5)
