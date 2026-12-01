@@ -68,18 +68,42 @@ def title_key(title):
     return " ".join(re.findall(r"\w+", title.casefold()))
 
 
+@dataclass
+class EventKeys:
+    papers: set[str]
+    labels: set[str]
+
+    def include(self, other):
+        self.papers.update(other.papers)
+        self.labels.update(other.labels)
+
+
+ARXIV_ID = r"(?:\d{4}\.\d{4,5}|[a-z][a-z.-]*/\d{7})"
+GENERIC_PREFIXES = {
+    "analysis", "announcing", "benchmark", "dram", "fpga", "hardware", "inference",
+    "introducing", "overview", "performance", "release", "review", "risc-v",
+    "software", "training", "transformers", "tutorial", "update",
+}
+
+
 def event_keys(title, url):
-    """Only join distinct titles on an explicit paper identifier or a named release."""
-    keys = {"title:" + title_key(title)}
-    for number in re.findall(r"(?:arxiv(?:\.org/(?:abs|pdf)/|:\s*))(\d{4}\.\d{4,5})", url + " " + title, re.I):
-        keys.add("paper:" + number)
+    """An arXiv URL identifies its own paper even when the title cites another."""
+    link = urlsplit(normalize_url(url))
+    paper = re.fullmatch(r"/abs/(" + ARXIV_ID + ")", link.path, re.I) if link.hostname == "arxiv.org" else None
+    if paper:
+        papers = {paper[1].lower()}
+    else:
+        refs = re.findall(r"\barxiv(?:\.org/(?:abs|pdf|html)/|:\s*)(" + ARXIV_ID + r")(?:v\d+)?\b", title, re.I)
+        papers = {ref.lower() for ref in refs}
+        if len(papers) > 1:
+            papers.clear()  # A comparison article does not identify one paper.
+    labels = {"title:" + title_key(title)}
     lead = re.match(r"(?:(?:introducing|announcing|releasing)\s+)?([A-Za-z][\w.-]{3,}(?:\s+v?\d+(?:\.\d+){1,3})?)\s*[:：]", title, re.I)
     if lead:
         name = lead[1].casefold()
-        generic = {"review","tutorial","update","benchmark","overview","analysis","hardware","software","performance","transformers","inference","training","introducing","release"}
-        if name not in generic:
-            keys.add("named:" + name)
-    return keys
+        if name not in GENERIC_PREFIXES:
+            labels.add("named:" + name)
+    return EventKeys(papers, labels)
 
 
 @dataclass
