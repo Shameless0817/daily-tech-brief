@@ -42,6 +42,40 @@ PARTNERSHIP = re.compile(r"\b(?:collaborat\w*|partner(?:s|ship)?|team(?:s)? up|j
 BUSINESS_ONLY = re.compile(r"\b(?:financial results|quarterly results|earnings call|stock split|dividend|board of directors)\b", re.I)
 
 
+CLASSIC_RNN = re.compile(
+    r"\b(?:(?:(?:bi|conv)[- ]?)?(?:lstm|gru)s?|long[- ]short[- ]term memor(?:y|ies)|"
+    r"gated recurrent units?|(?:vanilla|classic(?:al)?|traditional|simple|elman)[- ](?:rnns?|recurrent neural networks?))\b", re.I)
+COMPARISON_BEFORE = re.compile(
+    r"\b(?:versus|vs|unlike|against|outperforms?|beyond|replacing|instead of|alternatives? to|"
+    r"improv(?:e[sd]?|ing|ements?) (?:over|upon)|compared (?:with|to)|compar\w* [^,;.!?]{0,80}\b(?:with|to))"
+    r"(?:\s+[\w-]+){0,3}\s*$", re.I)
+BASELINE_AFTER = re.compile(
+    r"^[ -]+(?:(?:models?|networks?)\s+)?(?:(?:serve[sd]?|used|is used|are used)\s+)?"
+    r"(?:only\s+)?(?:as\s+)?(?:(?:the|an?|our)\s+)?(?:baselines?|comparators?|for comparison)\b", re.I)
+CONTRIBUTION = re.compile(
+    r"\b(?:(?:we|this (?:work|paper|study)|our (?:method|model|system|design|accelerator))\s+"
+    r"(?:propos\w*|present\w*|introduc\w*|design\w*|implement\w*|deploy\w*|build\w*|"
+    r"accelerat\w*|optim\w*|quantiz\w*|train\w*|use[sd]?|is based on)\b|"
+    r"(?:our|the proposed) (?:quantized |embedded )?$)", re.I)
+PROPOSED_MODEL = re.compile(
+    r"^(?:[- ]based)?(?:\s+[\w-]+){0,4}\s+(?:is|are)\s+(?:proposed|presented|implemented|developed)\b", re.I)
+
+
+def focuses_on_classic_rnn(item):
+    for text, headline in ((item.title, True), (item.description, False)):
+        if not CLASSIC_RNN.search(text):
+            continue
+        text = re.sub(r"\bvs\.", "vs", text, flags=re.I)
+        for clause in re.split(r"[,.!?;]|\s+(?:whereas|while)\s+", text, flags=re.I):
+            for match in CLASSIC_RNN.finditer(clause):
+                before, after = clause[:match.start()], clause[match.end():]
+                if COMPARISON_BEFORE.search(before) or BASELINE_AFTER.match(after):
+                    continue
+                if headline or CONTRIBUTION.search(before[-160:]) or PROPOSED_MODEL.match(after):
+                    return True
+    return False
+
+
 def subjects(item):
     usual = DOMAINS[item.source]
     title_hits = [d for d, pattern in DOMAIN_SIGNALS.items() if pattern.search(item.title)]

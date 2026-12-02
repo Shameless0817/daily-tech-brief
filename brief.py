@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
-from editor import assess, contains, summarize
+from editor import assess, contains, focuses_on_classic_rnn, summarize
 from sources import AUDIENCES, FEEDS, PERSPECTIVES, Item, community_scores, event_keys, fetch_feed, parse_feed, title_key
 
 ROOT = Path(__file__).resolve().parent
@@ -137,6 +137,8 @@ def build(db, config, now, batches, points, notes, last_ok, *, offline=False):
         if ts < cutoff and url not in previous:
             continue
         it = Item(s, title, url, ts, desc)
+        if config.get("exclude_classic_rnns", False) and focuses_on_classic_rnn(it):
+            continue
         score, words, domains = assess(it, now, config["interests"], points.get(url, 0))
         if score >= 0:
             ranked.append((score, it, words, domains))
@@ -254,6 +256,8 @@ def load_config():
         raise ValueError("interests 应为关键词字符串列表")
     if config["summary"] not in ("translate", "ollama", "original"):
         raise ValueError("summary 应为 translate、ollama 或 original")
+    if type(config["exclude_classic_rnns"]) is not bool:
+        raise ValueError("exclude_classic_rnns 应为 true 或 false")
     return config
 
 

@@ -18,6 +18,7 @@
 | --- | --- | --- |
 | `interests` | 10 个关键词，包括 GPU、FPGA、RISC-V | 填写字符串数组。标题命中比简介命中加分更多。`GPU` 可匹配 `GPUs`，`KV cache` 可匹配 `KV-cache`。重复配置这些等价写法时只加一次分，入选依据显示第一种写法。 |
 | `max_items` | `8` | 每期最多入选几条，接受 1 至 8 的整数。 |
+| `exclude_classic_rnns` | `false` | 设为 `true` 后，在排序前跳过以 LSTM、GRU 或明确标为经典 RNN 的模型为主体的动态。程序检查英文标题和摘要中的研究目标，允许其他模型使用这些架构作为对比基线。 |
 | `summary` | `"translate"` | `translate` 用 MyMemory 翻译公开标题和节选，`original` 保留原文，`ollama` 调用本地模型写中文摘要。 |
 | `ollama_model` | 空字符串 | 选择 `ollama` 时，填写本机已安装的模型名，并启动监听 `127.0.0.1:11434` 的 Ollama 服务。 |
 | `community_signal` | `true` | 参考匹配原文链接的 Hacker News 分数。设为 `false` 可关闭查询。 |
