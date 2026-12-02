@@ -23,13 +23,13 @@ python brief.py --demo --directory out/riscv
 
 验证**代码改动**时，保留同一份 `settings.json` 和订阅样例。在改动前运行 `python brief.py --demo --directory out/before`，改动后运行 `python brief.py --demo --directory out/after`。在 PR 中说明哪条动态的顺序或归组发生了变化，以及为什么这个结果更适合读者。
 
-读结果时要考虑来源覆盖。程序先给候选条目打分，同分时优先较新的条目，再按网址排序。从候选中挑选时，会优先考虑当天尚未入选的来源，其次是尚未覆盖的领域。
+对照结果时，先看哪些原文被合并为同一事件，再看每条占用的主领域名额。综合排名也考虑企业与学术覆盖、已经出现过的细分主题和来源。限制为一条时，可以用上面的实验单独观察兴趣词的影响。[选稿与来源](docs/settings.md#选稿与来源)
 
 ## 从哪个文件开始
 
 | 想改的行为 | 代码入口 | 可以验证的现象 |
 | --- | --- | --- |
-| 增加订阅来源或识别新格式 | [sources.py](sources.py) 的 `FEEDS`、`DOMAINS` 和 `parse_feed` | 正式版入选，预发行版被过滤。为演示添加来源时，一并更新 [固定样例](examples/feeds) 和 `brief.demo` 的文件映射。 |
+| 增加订阅来源或识别新格式 | [sources.py](sources.py) 的 `SOURCE_INFO` 和 `parse_feed` | 为新订阅验证标题、链接和发布日期。为演示添加来源时，一并更新[固定样例](examples/feeds)和 `brief.demo` 的文件映射。 |
 | 调整相关性或摘要 | [editor.py](editor.py) 的 `assess` 和 `summarize` | 关键词改变相对排名。离线演示使用原文，模型与翻译服务的测试可使用模拟响应。 |
 | 合并跨来源报道或调整最终顺序 | [sources.py](sources.py) 的 `event_keys` 与 [brief.py](brief.py) 的 `build` | 默认样例中，AtlasCache 只有一条，展开后仍能找到另一个来源。 |
 | 调整邮件投递或重试 | [brief.py](brief.py) 的 `deliver` 与 [mail.ps1](mail.ps1) | 明确拒绝后可重试，提交结果不确定时保留记录以便核对。 |

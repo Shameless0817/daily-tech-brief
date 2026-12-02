@@ -64,6 +64,7 @@ class OfflineBriefTests(unittest.TestCase):
                 self.assertGreater(score(primary, [primary]), score(other, [primary]))
 
     def test_same_day_refresh_and_next_day_deduplication(self):
+        self.config["max_items"] = 5
         batches = {"arXiv cs.AR": [
             Item("arXiv cs.AR", f"FPGA study {i}", f"https://example.org/{i}", self.now - 3600, "Sample.")
             for i in range(7)

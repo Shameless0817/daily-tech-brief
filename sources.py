@@ -12,12 +12,23 @@ from html.parser import HTMLParser
 from urllib.parse import urlencode, urlsplit, urlunsplit
 from urllib.request import Request, urlopen
 
-FEEDS = {
-    "arXiv cs.AR": "https://rss.arxiv.org/rss/cs.AR",
-    "Hugging Face": "https://huggingface.co/blog/feed.xml",
-    "vLLM": "https://api.github.com/repos/vllm-project/vllm/releases?per_page=20",
+SOURCE_INFO = {
+    # URL, usual subject, editorial perspective. A corporate research paper
+    # posted on arXiv is still covered as research.
+    "arXiv cs.AR": ("https://rss.arxiv.org/rss/cs.AR", "硬件", "学术"),
+    "Hugging Face": ("https://huggingface.co/blog/feed.xml", "LLM", "社区"),
+    "vLLM": ("https://api.github.com/repos/vllm-project/vllm/releases?per_page=20", "Infra", "社区"),
+    "arXiv cs.CL": ("https://rss.arxiv.org/rss/cs.CL", "LLM", "学术"),
+    "arXiv cs.DC": ("https://rss.arxiv.org/rss/cs.DC", "Infra", "学术"),
+    "Kubernetes": ("https://kubernetes.io/feed.xml", "Infra", "社区"),
+    "NVIDIA Newsroom": ("https://nvidianews.nvidia.com/rss.xml", "硬件", "企业"),
+    "Cerebras": ("https://www.cerebras.ai/company/press-release", "硬件", "企业"),
+    "AWS News": ("https://aws.amazon.com/blogs/aws/feed/", "Infra", "企业"),
+    "OpenAI News": ("https://openai.com/news/rss.xml", "LLM", "企业"),
 }
-DOMAINS = {"arXiv cs.AR": "硬件", "Hugging Face": "LLM", "vLLM": "Infra"}
+FEEDS = {name: info[0] for name, info in SOURCE_INFO.items()}
+DOMAINS = {name: info[1] for name, info in SOURCE_INFO.items()}
+PERSPECTIVES = {name: info[2] for name, info in SOURCE_INFO.items()}
 AUDIENCES = {
     "硬件": "芯片架构与性能研究者",
     "LLM": "模型开发者与评测人员",
@@ -115,9 +126,46 @@ class Item:
     description: str
 
 
+class CerebrasReleases(HTMLParser):
+    """Read dated release cards, ignoring undated navigation and hero links."""
+    def __init__(self):
+        super().__init__()
+        self.url = ""
+        self.parts = []
+        self.items = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "a":
+            path = dict(attrs).get("href") or ""
+            self.url = "https://www.cerebras.ai" + path if path.startswith("/press-release/") else ""
+            self.parts = []
+
+    def handle_data(self, data):
+        if self.url and data.strip():
+            self.parts.append(compact(data))
+
+    def handle_endtag(self, tag):
+        if tag != "a" or not self.url:
+            return
+        for i, part in enumerate(self.parts):
+            if i and re.fullmatch(r"[A-Z][a-z]+ \d{1,2}, \d{4}", part):
+                # The index provides a civil date, not an instant. Anchor it to
+                # the reader's local day so that the UI shows the publisher's date.
+                published = parsedate_to_datetime(part + " 00:00:00")
+                self.items.append(Item("Cerebras", " ".join(self.parts[:i]), self.url, int(published.timestamp()), ""))
+                break
+        self.url = ""
+
+
 def parse_feed(source, data):
     items = []
-    if source == "vLLM":
+    if source == "Cerebras":
+        parser = CerebrasReleases()
+        parser.feed(data.decode("utf-8"))
+        if not parser.items:
+            raise ValueError("Cerebras 新闻列表没有可识别的日期和标题")
+        items = parser.items
+    elif source == "vLLM":
         for release in json.loads(data):
             tag = release["tag_name"]
             if release["draft"] or release["prerelease"] or re.search(r"(?:rc|alpha|beta|dev)\d*", tag, re.I):
@@ -142,7 +190,7 @@ def parse_feed(source, data):
             if node.findtext("{http://arxiv.org/schemas/atom}announce_type") in ("replace", "replace-cross"):
                 continue
             desc = node.findtext("description") or ""
-            if source == "arXiv cs.AR":
+            if source.startswith("arXiv "):
                 desc = desc.partition("Abstract:")[2] or desc
             items.append(Item(source, title, url, stamp(date), compact(re.sub(r"<[^>]+>", " ", desc))[:4500]))
     return [it for it in items if it.url]
@@ -152,10 +200,10 @@ def fetch_feed(source, since, now):
     items = parse_feed(source, request(FEEDS[source]))
     notice = ""
     # arXiv's feed is a single announcement batch. Recover older papers after missed runs.
-    if source == "arXiv cs.AR" and since and now - since > 38 * 3600:
+    if source.startswith("arXiv ") and since and now - since > 38 * 3600:
         start = datetime.fromtimestamp(max(since - 86400, now - 7 * 86400), timezone.utc)
         end = datetime.fromtimestamp(now, timezone.utc)
-        query = "cat:cs.AR AND submittedDate:[%s TO %s]" % (start.strftime("%Y%m%d%H%M"), end.strftime("%Y%m%d%H%M"))
+        query = "cat:%s AND submittedDate:[%s TO %s]" % (source.split()[1], start.strftime("%Y%m%d%H%M"), end.strftime("%Y%m%d%H%M"))
         params = urlencode({"search_query": query, "sortBy": "submittedDate", "sortOrder": "descending", "max_results": 100})
         try:
             root = ET.fromstring(request("https://export.arxiv.org/api/query?" + params))
@@ -167,7 +215,7 @@ def fetch_feed(source, since, now):
                 items.append(Item(source, compact(entry.findtext("a:title", "", ns)), url,
                                   stamp(entry.findtext("a:published", "", ns)), compact(entry.findtext("a:summary", "", ns))))
         except Exception:
-            notice = "arXiv 历史回补未完成，已保留当前订阅。"
+            notice = source + " 历史回补未完成，已保留当前订阅。"
     return items, notice
 
 

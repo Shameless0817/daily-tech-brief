@@ -8,7 +8,7 @@ import re
 from functools import lru_cache
 from urllib.parse import urlencode
 
-from sources import AUDIENCES, DOMAINS, article_description, compact, request
+from sources import AUDIENCES, DOMAINS, PERSPECTIVES, article_description, compact, request
 
 
 # Only these countable abbreviations accept a plural suffix.
@@ -31,6 +31,26 @@ def keyword_pattern(phrase):
 
 def contains(text, phrase):
     return keyword_pattern(phrase).search(text.casefold()) is not None
+
+
+DOMAIN_SIGNALS = {
+    "硬件": re.compile(r"\b(?:gpus?|cpus?|fpgas?|asics?|hbm\w*|dram|risc-v|accelerators?|chips?|semiconductors?|wafer[- ]scale|silicon|graviton\d*|trainium\d*|vera rubin)\b", re.I),
+    "LLM": re.compile(r"\b(?:llms?|(?:language|open|foundation|frontier|reasoning) models?|transformers?|fine[- ]tuning|tokenizers?|model weights|gpt[- ]\d\w*|post[- ]training)\b", re.I),
+    "Infra": re.compile(r"\b(?:inference|serving|throughput|scheduling|distributed|kubernetes|kv[- ]cache|vllm|clusters?|containers?|data cent(?:er|re)s?|networking|cloud infrastructure|ec2|lambda|storage|orchestration)\b", re.I),
+}
+PARTNERSHIP = re.compile(r"\b(?:collaborat\w*|partner(?:s|ship)?|team(?:s)? up|join(?:s)? forces)\b", re.I)
+BUSINESS_ONLY = re.compile(r"\b(?:financial results|quarterly results|earnings call|stock split|dividend|board of directors)\b", re.I)
+
+
+def subjects(item):
+    usual = DOMAINS[item.source]
+    title_hits = [d for d, pattern in DOMAIN_SIGNALS.items() if pattern.search(item.title)]
+    if PERSPECTIVES[item.source] == "企业":
+        body_hits = [d for d, pattern in DOMAIN_SIGNALS.items() if pattern.search(item.description[:800])]
+        focus = title_hits or body_hits
+        primary = usual if usual in focus or not focus else focus[0]
+        return list(dict.fromkeys([primary, *title_hits, *body_hits])), bool(focus)
+    return [usual] + [d for d in title_hits if d != usual], bool(title_hits)
 
 
 def assess(item, now, interests, points):
@@ -59,14 +79,14 @@ def assess(item, now, interests, points):
     if item.source == "Hugging Face" and not (matches or points >= 8 or re.search(
             r"\b(llms?|models?|transformers?|reasoning|training|inference|tokenizers?|fine.tun\w*|language|weights|moe|agents?)\b", title)):
         score = -1
-    domains = [DOMAINS[item.source]]
-    if "Infra" not in domains and any(contains(title, w) for w in
-            ("serving", "throughput", "scheduling", "distributed", "inference engine", "vllm", "kv cache")):
-        domains.append("Infra")
-    if "LLM" not in domains and re.search(r"\b(llms?|large language models?|transformers?)\b", title):
-        domains.append("LLM")
-    if "硬件" not in domains and re.search(r"\b(gpus?|fpgas?|hbm|dram|risc-v|accelerators?)\b", title):
-        domains.append("硬件")
+    domains, technical = subjects(item)
+    if PERSPECTIVES[item.source] == "企业":
+        if BUSINESS_ONLY.search(title) or not (technical or matches):
+            score = -1
+        elif PARTNERSHIP.search(title):
+            score += 3
+    if item.source == "arXiv cs.CL" and not DOMAIN_SIGNALS["LLM"].search(title + " " + body):
+        score = -1
     return score, matches, domains
 
 

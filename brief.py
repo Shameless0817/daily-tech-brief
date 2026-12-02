@@ -11,12 +11,14 @@ import sqlite3
 import subprocess
 import sys
 import time
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
-from editor import assess, summarize
-from sources import FEEDS, Item, community_scores, event_keys, fetch_feed, parse_feed, title_key
+from editor import assess, contains, summarize
+from sources import AUDIENCES, FEEDS, PERSPECTIVES, Item, community_scores, event_keys, fetch_feed, parse_feed, title_key
 
 ROOT = Path(__file__).resolve().parent
 DAY = 86400
@@ -65,6 +67,49 @@ def match_event(keys, groups):
     return fallback
 
 
+@dataclass
+class Candidate:
+    score: float
+    item: Item
+    words: list[str]
+    domains: list[str]
+    topics: set[str]
+    related: list[Item] = field(default_factory=list)
+
+
+def record_selection(db, item, day):
+    key = "|".join([title_key(item.title), *sorted(event_keys(item.title, item.url).papers)])
+    return db.execute("INSERT OR IGNORE INTO selections VALUES (?,?,?)", (item.url, key, day)).rowcount
+
+
+def select_events(db, events, limit, today):
+    domain_counts, topic_counts, source_counts = Counter(), Counter(), Counter()
+    missing = {"学术", "企业"} & {PERSPECTIVES[e.item.source] for e in events}
+    remaining = limit
+    while events and remaining:
+        def priority(e):
+            kind = PERSPECTIVES[e.item.source]
+            reserve = limit >= 2 and remaining <= len(missing) and kind in missing
+            return (reserve, -min(2, domain_counts[e.domains[0]]),
+                    not any(topic_counts[t] >= 2 for t in e.topics),
+                    -min(3, domain_counts[e.domains[0]]),
+                    remaining < limit and kind in missing,
+                    e.score + (1.5 if not source_counts[e.item.source] else 0))
+
+        pos = max(range(len(events)), key=lambda i: priority(events[i]))
+        event = events.pop(pos)
+        if not record_selection(db, event.item, today):
+            continue
+        for related in event.related:
+            record_selection(db, related, today)
+        domain_counts[event.domains[0]] += 1
+        topic_counts.update(event.topics)
+        source_counts[event.item.source] += 1
+        missing.discard(PERSPECTIVES[event.item.source])
+        remaining -= 1
+        yield event
+
+
 def build(db, config, now, batches, points, notes, last_ok, *, offline=False):
     zone = timezone.utc if offline else None
     clock = datetime.fromtimestamp(now, zone)
@@ -77,7 +122,7 @@ def build(db, config, now, batches, points, notes, last_ok, *, offline=False):
         db.executemany("""INSERT INTO entries VALUES(?,?,?,?,?) ON CONFLICT(url) DO UPDATE SET
             description=CASE WHEN length(excluded.description)>length(description) THEN excluded.description ELSE description END""",
                        [(it.url, it.source, it.title, it.timestamp, it.description) for it in items])
-        if not (s == "arXiv cs.AR" and any("回补未完成" in note for note in notes)):
+        if not any(note.startswith(s + " 历史回补未完成") for note in notes):
             db.execute("INSERT OR REPLACE INTO sources VALUES (?,?)", (s, now))
     if frozen:
         return issue
@@ -87,7 +132,7 @@ def build(db, config, now, batches, points, notes, last_ok, *, offline=False):
     ranked = []
     for url, s, title, ts, desc in db.execute(
             "SELECT * FROM entries WHERE ts BETWEEN ? AND ? AND url NOT IN (SELECT url FROM selections)",
-            (now - 7 * DAY, now + 3600)):
+            (now - 7 * DAY, now)):
         cutoff = min(now - 36 * 3600, last_ok.get(s, now - 3 * DAY))
         if ts < cutoff and url not in previous:
             continue
@@ -95,9 +140,7 @@ def build(db, config, now, batches, points, notes, last_ok, *, offline=False):
         score, words, domains = assess(it, now, config["interests"], points.get(url, 0))
         if score >= 0:
             ranked.append((score, it, words, domains))
-    # Cover each source and topic with relevant news before filling the remaining slots.
     ranked.sort(key=lambda x: (-x[0], -x[1].timestamp, x[1].url))
-    covered, topics = set(), set()
     recently_picked = []
     since_day = datetime.fromtimestamp(now - 3 * DAY, zone).date().isoformat()
     for (content,) in db.execute("SELECT content FROM issues WHERE day>=? AND day<?", (since_day, today)):
@@ -106,40 +149,37 @@ def build(db, config, now, batches, points, notes, last_ok, *, offline=False):
             for link in former.get("related", []):
                 known.include(event_keys(link["title"], link["url"]))
             recently_picked.append((known, former["published"]))
-    picked = []
-    while ranked:
-        first_topic = next((i for i, r in enumerate(ranked) if set(r[3]) - topics), 0)
-        pos = next((i for i, r in enumerate(ranked) if r[1].source not in covered), first_topic)
-        _, it, words, domains = ranked.pop(pos)
+    groups = []
+    for score, it, words, domains in ranked:
         keys = event_keys(it.title, it.url)
         recent = ((known, ts) for known, ts in recently_picked if abs(it.timestamp - ts) <= 3 * DAY)
         if match_event(keys, recent):
             continue
-        match = match_event(keys, picked)
-        if match is None and len(issue["items"]) >= config["max_items"]:
-            continue
-        # The existing database has a unique title column. Qualify titles of known
-        # papers so two different IDs can occupy separate rows, even across days.
-        selection = "|".join([title_key(it.title), *sorted(keys.papers)])
-        inserted = db.execute("INSERT OR IGNORE INTO selections VALUES (?,?,?)", (it.url, selection, today))
+        match = match_event(keys, groups)
         if match is not None:
-            known, entry = match
+            known, event = match
             known.include(keys)
-            entry["related"].append({"source": it.source, "title": it.title, "url": it.url})
+            event.related.append(it)
             continue
-        if not inserted.rowcount:
-            continue
+        topics = {t for t in ("FPGA", "GPU", "RISC-V", "quantization", "KV cache", "Kubernetes") if contains(it.title, t)}
+        groups.append((keys, Candidate(score, it, words, domains, topics)))
+    events = [event for _, event in groups]
+    for event in events:
+        if PERSPECTIVES[event.item.source] == "企业" and any(
+                PERSPECTIVES[r.source] == "企业" and r.source != event.item.source for r in event.related):
+            event.score += 4
+    for event in select_events(db, events, config["max_items"], today):
+        it, words, domains = event.item, event.words, event.domains
         cached = previous.get(it.url)
         if cached and cached.get("summary_method") == config["summary"] and cached["mode"] in ("原文节选 · 机器翻译", "本地模型摘要", "原文摘录"):
-            entry = dict(cached, points=points.get(it.url, 0), matches=words[:4], domains=domains)
+            entry = dict(cached, points=points.get(it.url, 0), matches=words[:4], domains=domains,
+                         audience="、".join(AUDIENCES[d] for d in domains))
         else:
             entry = summarize(it, domains, words, points.get(it.url, 0), config, db, offline=offline)
             entry["summary_method"] = config["summary"]
         issue["items"].append(entry)
-        entry["related"] = []
-        picked.append((keys, entry))
-        covered.add(it.source)
-        topics.update(domains)
+        entry["perspective"] = PERSPECTIVES[it.source]
+        entry["related"] = [{"source": r.source, "title": r.title, "url": r.url} for r in event.related]
     issue.update(sources=sorted(set(issue["sources"]) | set(batches)), notice=" ".join(notes),
                  updated=clock.strftime("%Y-%m-%d %H:%M"))
     db.execute("INSERT OR REPLACE INTO issues VALUES (?,?)", (today, json.dumps(issue, ensure_ascii=False)))
@@ -159,7 +199,8 @@ def email_content(issue):
     esc = html.escape
     pieces = [f'<h1 style="color:#17443b">技术早报</h1><p>{issue["date"]} · {len(issue["items"])} 条入选</p>']
     for s in issue["items"]:
-        pieces.extend([f'<p style="color:#32674e">{esc(" / ".join(s["domains"]))} · {esc(s["source"])} · {datetime.fromtimestamp(s["published"]):%m-%d}</p>',
+        attribution = " · ".join(filter(None, [s.get("perspective"), s["source"]]))
+        pieces.extend([f'<p style="color:#32674e">{esc(" / ".join(s["domains"]))} · {esc(attribution)} · {datetime.fromtimestamp(s["published"]):%m-%d}</p>',
                        f'<h2><a href="{esc(s["url"])}">{esc(s["title"])}</a></h2>'])
         if s["note"]:
             pieces.append("<p>" + esc(s["note"]) + "</p>")
@@ -207,8 +248,8 @@ def load_config():
     local = ROOT / "settings.json"
     if local.exists():
         config.update(json.loads(local.read_text(encoding="utf-8-sig")))
-    if type(config["max_items"]) is not int or not 1 <= config["max_items"] <= 5:
-        raise ValueError("max_items 应为 1 至 5")
+    if type(config["max_items"]) is not int or not 1 <= config["max_items"] <= 8:
+        raise ValueError("max_items 应为 1 至 8")
     if not isinstance(config["interests"], list) or not all(isinstance(k, str) and k.strip() for k in config["interests"]):
         raise ValueError("interests 应为关键词字符串列表")
     if config["summary"] not in ("translate", "ollama", "original"):

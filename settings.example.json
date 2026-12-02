@@ -1,7 +1,7 @@
 {
   "daily_time": "09:00",
   "mailbox": "",
-  "max_items": 5,
+  "max_items": 8,
   "interests": ["GPU", "FPGA", "RISC-V", "HBM", "DRAM", "quantization", "inference", "serving", "distributed training", "KV cache"],
   "summary": "translate",
   "ollama_model": "",

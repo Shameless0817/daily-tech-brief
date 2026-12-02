@@ -1,6 +1,6 @@
 # Daily Tech Brief · 技术早报
 
-每天从 arXiv 计算机体系结构论文、Hugging Face 博客和 vLLM 正式版发布记录里，挑出最多 5 条值得读的动态。打开本地阅读页，就能按硬件、LLM 或 Infra 筛选，查看一条消息为什么入选，再跳到原文。
+每天从论文、企业公告和开源项目中挑出最多 8 条动态。候选充足时，硬件、LLM 和 Infra 各优先选两条，跨领域报道按主领域占一个名额。打开本地阅读页，可以按领域筛选，查看出处和入选依据。
 
 A daily digest of hardware, LLM and infrastructure updates. The reader and offline demo run on the Python standard library.
 
@@ -30,7 +30,7 @@ python brief.py
 
 | 接下来想做什么 | 从哪里开始 |
 | --- | --- |
-| 查看正在跟踪的一手来源 | [arXiv cs.AR](https://rss.arxiv.org/rss/cs.AR) · [Hugging Face](https://huggingface.co/blog/feed.xml) · [vLLM Releases](https://github.com/vllm-project/vllm/releases) |
+| 查看正在跟踪的一手来源 | [学术、企业和开源来源清单](docs/settings.md#选稿与来源) |
 | 每天早上在自己的 Microsoft 365 邮箱收一份早报 | [在 Windows 设置邮件提醒](docs/windows-email.md) |
 | 用固定输入验证新来源、排序或去重规则 | [贡献指南](CONTRIBUTING.md) |
 | 查看自动化测试或复用代码 | [GitHub Actions](https://github.com/Shameless0817/daily-tech-brief/actions/workflows/test.yml) · [MIT 许可证](LICENSE) |

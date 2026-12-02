@@ -17,7 +17,7 @@
 | 字段 | 默认值 | 作用 |
 | --- | --- | --- |
 | `interests` | 10 个关键词，包括 GPU、FPGA、RISC-V | 填写字符串数组。标题命中比简介命中加分更多。`GPU` 可匹配 `GPUs`，`KV cache` 可匹配 `KV-cache`。重复配置这些等价写法时只加一次分，入选依据显示第一种写法。 |
-| `max_items` | `5` | 每期最多入选几条，接受 1 至 5 的整数。 |
+| `max_items` | `8` | 每期最多入选几条，接受 1 至 8 的整数。 |
 | `summary` | `"translate"` | `translate` 用 MyMemory 翻译公开标题和节选，`original` 保留原文，`ollama` 调用本地模型写中文摘要。 |
 | `ollama_model` | 空字符串 | 选择 `ollama` 时，填写本机已安装的模型名，并启动监听 `127.0.0.1:11434` 的 Ollama 服务。 |
 | `community_signal` | `true` | 参考匹配原文链接的 Hacker News 分数。设为 `false` 可关闭查询。 |
@@ -25,5 +25,17 @@
 | `daily_time` | `"09:00"` | Windows 的本地提醒时间，使用 24 小时制 `HH:mm`。修改后重新运行 `schedule`。 |
 
 实时采集和投递记录默认保存在 `out/data/`。命令行参数 `--directory` 可以指定另一处输出目录。例如，`python brief.py --directory out/today` 会生成 `out/today/早报.html`，并在该目录下维护单独的历史记录。
+
+## 选稿与来源
+
+默认的 8 个名额优先分给硬件、LLM、Infra 各两条，再尽量把余下两条分给不同的主领域。候选中同时有相关论文和企业公告时，会为两者留位。同一事件只占一个名额，即使它有多个领域标签或来自两家公司的联合公告。
+
+同一领域内，FPGA 等受跟踪的细分主题已有两条时优先选别的主题。某个领域缺稿时，其他领域可以补位；合格事件不足 8 个时，按实际数量出刊。
+
+| 来源类型 | 跟踪的一手来源 |
+| --- | --- |
+| 学术 | arXiv 的[计算机体系结构](https://rss.arxiv.org/rss/cs.AR)、[计算与语言](https://rss.arxiv.org/rss/cs.CL)和[分布式计算](https://rss.arxiv.org/rss/cs.DC)。语言类论文需有语言模型相关信号。 |
+| 企业 | [NVIDIA Newsroom](https://nvidianews.nvidia.com/rss.xml)、[Cerebras 新闻稿](https://www.cerebras.ai/company/press-release)、[AWS News Blog](https://aws.amazon.com/blogs/aws/feed/)、[OpenAI News](https://openai.com/news/rss.xml)。结合技术主题和兴趣词筛选，技术合作公告获得额外权重。 |
+| 社区 | [Hugging Face 博客](https://huggingface.co/blog/feed.xml)、[vLLM 正式版](https://github.com/vllm-project/vllm/releases)和[Kubernetes 博客](https://kubernetes.io/feed.xml)。 |
 
 [返回首页](../README.md) · [设置邮件提醒](windows-email.md)
