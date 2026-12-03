@@ -2,6 +2,7 @@
   "daily_time": "09:00",
   "mailbox": "",
   "max_items": 8,
+  "track_engineering_agents": false,
   "exclude_classic_rnns": false,
   "interests": ["GPU", "FPGA", "RISC-V", "HBM", "DRAM", "quantization", "inference", "serving", "distributed training", "KV cache"],
   "summary": "translate",

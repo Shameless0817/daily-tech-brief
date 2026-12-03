@@ -17,8 +17,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
-from editor import assess, contains, focuses_on_classic_rnn, summarize
-from sources import AUDIENCES, FEEDS, PERSPECTIVES, Item, community_scores, event_keys, fetch_feed, parse_feed, title_key
+from editor import assess, contains, engineering_agent_topic, focuses_on_classic_rnn, summarize
+from sources import AGENT_FEEDS, AUDIENCES, FEEDS, PERSPECTIVES, Item, community_scores, event_keys, fetch_feed, parse_feed, title_key
 
 ROOT = Path(__file__).resolve().parent
 DAY = 86400
@@ -39,7 +39,8 @@ def setup(db):
 def collect(last_ok, now, config):
     batches, notes = {}, []
     with ThreadPoolExecutor(max_workers=4) as pool:
-        futures = {s: pool.submit(fetch_feed, s, last_ok.get(s), now) for s in FEEDS}
+        futures = {s: pool.submit(fetch_feed, s, last_ok.get(s), now) for s in FEEDS
+                   if s not in AGENT_FEEDS or config.get("track_engineering_agents")}
         signal = pool.submit(community_scores, now - 7 * DAY) if config["community_signal"] else None
         for s, future in futures.items():
             try:
@@ -74,6 +75,7 @@ class Candidate:
     words: list[str]
     domains: list[str]
     topics: set[str]
+    agent_topic: str
     related: list[Item] = field(default_factory=list)
 
 
@@ -86,11 +88,13 @@ def select_events(db, events, limit, today):
     domain_counts, topic_counts, source_counts = Counter(), Counter(), Counter()
     missing = {"学术", "企业"} & {PERSPECTIVES[e.item.source] for e in events}
     remaining = limit
+    agent_topics_picked = set()
     while events and remaining:
         def priority(e):
             kind = PERSPECTIVES[e.item.source]
             reserve = limit >= 2 and remaining <= len(missing) and kind in missing
             return (reserve, -min(2, domain_counts[e.domains[0]]),
+                    bool(e.agent_topic and e.agent_topic not in agent_topics_picked),
                     not any(topic_counts[t] >= 2 for t in e.topics),
                     -min(3, domain_counts[e.domains[0]]),
                     remaining < limit and kind in missing,
@@ -104,6 +108,8 @@ def select_events(db, events, limit, today):
             record_selection(db, related, today)
         domain_counts[event.domains[0]] += 1
         topic_counts.update(event.topics)
+        if event.agent_topic:
+            agent_topics_picked.add(event.agent_topic)
         source_counts[event.item.source] += 1
         missing.discard(PERSPECTIVES[event.item.source])
         remaining -= 1
@@ -139,9 +145,12 @@ def build(db, config, now, batches, points, notes, last_ok, *, offline=False):
         it = Item(s, title, url, ts, desc)
         if config.get("exclude_classic_rnns", False) and focuses_on_classic_rnn(it):
             continue
-        score, words, domains = assess(it, now, config["interests"], points.get(url, 0))
+        agent_topic = engineering_agent_topic(it) if config.get("track_engineering_agents") else ""
+        if s in AGENT_FEEDS and not agent_topic:
+            continue
+        score, words, domains = assess(it, now, config["interests"], points.get(url, 0), agent_topic)
         if score >= 0:
-            ranked.append((score, it, words, domains))
+            ranked.append((score, it, words, domains, agent_topic))
     ranked.sort(key=lambda x: (-x[0], -x[1].timestamp, x[1].url))
     recently_picked = []
     since_day = datetime.fromtimestamp(now - 3 * DAY, zone).date().isoformat()
@@ -152,7 +161,7 @@ def build(db, config, now, batches, points, notes, last_ok, *, offline=False):
                 known.include(event_keys(link["title"], link["url"]))
             recently_picked.append((known, former["published"]))
     groups = []
-    for score, it, words, domains in ranked:
+    for score, it, words, domains, agent_topic in ranked:
         keys = event_keys(it.title, it.url)
         recent = ((known, ts) for known, ts in recently_picked if abs(it.timestamp - ts) <= 3 * DAY)
         if match_event(keys, recent):
@@ -162,9 +171,12 @@ def build(db, config, now, batches, points, notes, last_ok, *, offline=False):
             known, event = match
             known.include(keys)
             event.related.append(it)
+            if agent_topic and not event.agent_topic:
+                event.agent_topic = agent_topic
+                event.domains = list(dict.fromkeys([domains[0], *event.domains]))
             continue
         topics = {t for t in ("FPGA", "GPU", "RISC-V", "quantization", "KV cache", "Kubernetes") if contains(it.title, t)}
-        groups.append((keys, Candidate(score, it, words, domains, topics)))
+        groups.append((keys, Candidate(score, it, words, domains, topics, agent_topic)))
     events = [event for _, event in groups]
     for event in events:
         if PERSPECTIVES[event.item.source] == "企业" and any(
@@ -181,6 +193,7 @@ def build(db, config, now, batches, points, notes, last_ok, *, offline=False):
             entry["summary_method"] = config["summary"]
         issue["items"].append(entry)
         entry["perspective"] = PERSPECTIVES[it.source]
+        entry["agent_topic"] = event.agent_topic
         entry["related"] = [{"source": r.source, "title": r.title, "url": r.url} for r in event.related]
     issue.update(sources=sorted(set(issue["sources"]) | set(batches)), notice=" ".join(notes),
                  updated=clock.strftime("%Y-%m-%d %H:%M"))
@@ -201,7 +214,7 @@ def email_content(issue):
     esc = html.escape
     pieces = [f'<h1 style="color:#17443b">技术早报</h1><p>{issue["date"]} · {len(issue["items"])} 条入选</p>']
     for s in issue["items"]:
-        attribution = " · ".join(filter(None, [s.get("perspective"), s["source"]]))
+        attribution = " · ".join(filter(None, [s.get("agent_topic"), s.get("perspective"), s["source"]]))
         pieces.extend([f'<p style="color:#32674e">{esc(" / ".join(s["domains"]))} · {esc(attribution)} · {datetime.fromtimestamp(s["published"]):%m-%d}</p>',
                        f'<h2><a href="{esc(s["url"])}">{esc(s["title"])}</a></h2>'])
         if s["note"]:
@@ -258,6 +271,8 @@ def load_config():
         raise ValueError("summary 应为 translate、ollama 或 original")
     if type(config["exclude_classic_rnns"]) is not bool:
         raise ValueError("exclude_classic_rnns 应为 true 或 false")
+    if type(config.get("track_engineering_agents", False)) is not bool:
+        raise ValueError("track_engineering_agents 应为 true 或 false")
     return config
 
 

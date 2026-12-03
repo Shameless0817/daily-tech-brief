@@ -18,6 +18,7 @@
 | --- | --- | --- |
 | `interests` | 10 个关键词，包括 GPU、FPGA、RISC-V | 填写字符串数组。标题命中比简介命中加分更多。`GPU` 可匹配 `GPUs`，`KV cache` 可匹配 `KV-cache`。重复配置这些等价写法时只加一次分，入选依据显示第一种写法。 |
 | `max_items` | `8` | 每期最多入选几条，接受 1 至 8 的整数。 |
+| `track_engineering_agents` | `false` | 设为 `true` 后，除常规来源外还会采集 [Cadence AI](https://community.cadence.com/cadence_blogs_8/b/artificial-intelligence/rss)、[AWS Cloud Operations](https://aws.amazon.com/blogs/mt/feed/) 和 [arXiv cs.SE](https://rss.arxiv.org/rss/cs.SE)。根据标题、简介中的工程任务识别 Agent for Chip（如 RTL 生成、验证）和 Agent for Infra（如生产故障诊断、集群调度）。有符合条件的新事件时，在硬件和 Infra 各自的选稿中优先覆盖，沿用每期总条数和去重规则。 |
 | `exclude_classic_rnns` | `false` | 设为 `true` 后，在排序前跳过以 LSTM、GRU 或明确标为经典 RNN 的模型为主体的动态。程序检查英文标题和摘要中的研究目标，允许其他模型使用这些架构作为对比基线。 |
 | `summary` | `"translate"` | `translate` 用 MyMemory 翻译公开标题和节选，`original` 保留原文，`ollama` 调用本地模型写中文摘要。 |
 | `ollama_model` | 空字符串 | 选择 `ollama` 时，填写本机已安装的模型名，并启动监听 `127.0.0.1:11434` 的 Ollama 服务。 |

@@ -39,6 +39,40 @@ DOMAIN_SIGNALS = {
     "Infra": re.compile(r"\b(?:inference|serving|throughput|scheduling|distributed|kubernetes|kv[- ]cache|vllm|clusters?|containers?|data cent(?:er|re)s?|networking|cloud infrastructure|ec2|lambda|storage|orchestration)\b", re.I),
 }
 PARTNERSHIP = re.compile(r"\b(?:collaborat\w*|partner(?:s|ship)?|team(?:s)? up|join(?:s)? forces)\b", re.I)
+AGENT_DOMAINS = {"Agent for Chip": "硬件", "Agent for Infra": "Infra"}
+AGENT_TASKS = {
+    "Agent for Chip": re.compile(
+        r"\b(?:EDA|(?:chip|IC|SoC|hardware|analog|physical|circuit) (?:design|verification|layout)|"
+        r"(?:RTL|Verilog|SystemVerilog)(?:[- ](?:code|design))?[- ](?:generation|verification|repair|debug|synthesis|optimization)|"
+        r"(?:writ\w*|generat\w*|verif\w*|debug\w*|repair\w*) (?:the )?(?:RTL|Verilog|testbenches?)|"
+        r"(?:chip|microarchitectur\w*|hardware) design[- ]space exploration|PPA optimization|timing closure|"
+        r"place[- ]and[- ]route|floorplanning|digital implementation and signoff|design verification and debug)\b", re.I),
+    "Agent for Infra": re.compile(
+        r"\b(?:DevOps|SRE|AWS Ops|site reliability|cloud operations|(?:production |cloud )?incident "
+        r"(?:diagnosis|investigation|response|resolution|triage|remediation)|"
+        r"(?:diagnos\w*|investigat\w*|remediat\w*|triag\w*) (?:production |cloud |service )?incidents?|"
+        r"(?:Kubernetes|K8s|cluster|infrastructure|workload)[- ](?:troubleshooting|operations|scheduling|"
+        r"diagnosis|remediation|management|provisioning|automation|deployments?|resource allocation|capacity planning)|"
+        r"(?:troubleshoot\w*|diagnos\w*|manag\w*) (?:a |the )?(?:Kubernetes|K8s|clusters?))\b", re.I),
+}
+AGENT_WORD = re.compile(r"\b(?:agentic|(?:chip|rtl|eda|kube|sre)?agents?)\b", re.I)
+HOSTED_AGENT = re.compile(r"\b(?:for|host(?:s|ing)?|run(?:s|ning)?|serv(?:e|es|ing)|deploy(?:s|ing)?) "
+                          r"(?:(?:AI|LLM|autonomous|multi)[- ])?$", re.I)
+DAEMON = re.compile(r"\b(?:monitoring|telemetry|logging|build|node)\s+$", re.I)
+
+
+def engineering_agent_topic(item):
+    """Look for an agent doing the engineering task, within one sentence."""
+    for text in (item.title, item.description[:1600]):
+        for sentence in re.split(r"[.!?;\n]", text):
+            for agent in AGENT_WORD.finditer(sentence):
+                before, after = sentence[:agent.start()], sentence[agent.end():]
+                if DAEMON.search(before):
+                    continue
+                for topic, task in AGENT_TASKS.items():
+                    if task.search(after[:105]) or (not HOSTED_AGENT.search(before) and task.search(before[-105:])):
+                        return topic
+    return ""
 BUSINESS_ONLY = re.compile(r"\b(?:financial results|quarterly results|earnings call|stock split|dividend|board of directors)\b", re.I)
 
 
@@ -87,7 +121,7 @@ def subjects(item):
     return [usual] + [d for d in title_hits if d != usual], bool(title_hits)
 
 
-def assess(item, now, interests, points):
+def assess(item, now, interests, points, agent_topic=""):
     title = item.title.casefold()
     body = item.description.casefold()
     matches = []
@@ -110,16 +144,19 @@ def assess(item, now, interests, points):
     if any(w in title for w in ("introducing", "release", "benchmark", "open-source", "开源")):
         score += 1
     # Feed-specific editorial relevance keeps broad community news out.
-    if item.source == "Hugging Face" and not (matches or points >= 8 or re.search(
+    if item.source == "Hugging Face" and not (agent_topic or matches or points >= 8 or re.search(
             r"\b(llms?|models?|transformers?|reasoning|training|inference|tokenizers?|fine.tun\w*|language|weights|moe|agents?)\b", title)):
         score = -1
     domains, technical = subjects(item)
+    if agent_topic:
+        primary = AGENT_DOMAINS[agent_topic]
+        domains = [primary] + [d for d in domains if d != primary and (item.source != "arXiv cs.SE" or DOMAIN_SIGNALS[d].search(item.title))]
     if PERSPECTIVES[item.source] == "企业":
-        if BUSINESS_ONLY.search(title) or not (technical or matches):
+        if BUSINESS_ONLY.search(title) or not (agent_topic or technical or matches):
             score = -1
         elif PARTNERSHIP.search(title):
             score += 3
-    if item.source == "arXiv cs.CL" and not DOMAIN_SIGNALS["LLM"].search(title + " " + body):
+    if item.source == "arXiv cs.CL" and not (agent_topic or DOMAIN_SIGNALS["LLM"].search(title + " " + body)):
         score = -1
     return score, matches, domains
 

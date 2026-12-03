@@ -25,7 +25,11 @@ SOURCE_INFO = {
     "Cerebras": ("https://www.cerebras.ai/company/press-release", "硬件", "企业"),
     "AWS News": ("https://aws.amazon.com/blogs/aws/feed/", "Infra", "企业"),
     "OpenAI News": ("https://openai.com/news/rss.xml", "LLM", "企业"),
+    "Cadence AI": ("https://community.cadence.com/cadence_blogs_8/b/artificial-intelligence/rss", "硬件", "企业"),
+    "AWS Cloud Operations": ("https://aws.amazon.com/blogs/mt/feed/", "Infra", "企业"),
+    "arXiv cs.SE": ("https://rss.arxiv.org/rss/cs.SE", "Infra", "学术"),
 }
+AGENT_FEEDS = {"Cadence AI", "AWS Cloud Operations", "arXiv cs.SE"}
 FEEDS = {name: info[0] for name, info in SOURCE_INFO.items()}
 DOMAINS = {name: info[1] for name, info in SOURCE_INFO.items()}
 PERSPECTIVES = {name: info[2] for name, info in SOURCE_INFO.items()}

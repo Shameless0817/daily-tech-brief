@@ -25,7 +25,7 @@ function card(s){
  const a=node('article'),tags=node('div','','tags');
  for(const d of s.domains)tags.append(node('span',d,'tag '+(d==='LLM'?'llm':d==='Infra'?'infra':'')));
  const pub=new Date(s.published*1000).toLocaleDateString('zh-CN',{month:'short',day:'numeric'});
- tags.append(node('small',[s.perspective,s.source,pub].filter(Boolean).join(' · ')+(s.points?' · HN '+s.points+' 分':'')));
+ tags.append(node('small',[s.agent_topic,s.perspective,s.source,pub].filter(Boolean).join(' · ')+(s.points?' · HN '+s.points+' 分':'')));
  const h=node('h2'),title=link(s.title,s.url);h.append(title);a.append(tags,h);
  if(s.note)a.append(node('p',s.note,'note'));
  a.append(node('div','适合关注的人　'+s.audience,'meta'));
